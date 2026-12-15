@@ -41,7 +41,7 @@ def _env():
     return url, key
 
 
-def _post(url, key, table, on_conflict, rows):
+def _post(url, key, table, on_conflict, rows, insert_only=False):
     body = json.dumps(rows, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         f"{url}/rest/v1/{table}?on_conflict={on_conflict}",
@@ -51,7 +51,8 @@ def _post(url, key, table, on_conflict, rows):
             "apikey": key,
             "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
-            "Prefer": "resolution=merge-duplicates,return=minimal",
+            # insert_only = 이미 있는 키는 건드리지 않는다(없는 행만 넣는다) — `upsert` 머리.
+            "Prefer": f"resolution={'ignore-duplicates' if insert_only else 'merge-duplicates'},return=minimal",
         },
     )
     with urllib.request.urlopen(req, timeout=60) as res:
@@ -131,8 +132,11 @@ def select_all(table, select="*", order=None, label=""):
     return out
 
 
-def upsert(table, on_conflict, rows, label=""):
+def upsert(table, on_conflict, rows, label="", insert_only=False):
     """rows(dict 리스트)를 table에 upsert. 성공 행 수 반환(건너뛰면 0).
+
+    insert_only=True — **없는 키만 넣고, 이미 있는 행은 한 글자도 안 바꾼다**(2026-12-15). 반환 수 = 보낸 행 수
+    (DB가 실제로 넣은 수가 아니다). 원장이 정본이고 이쪽 값은 씨앗일 뿐인 표(`image_matching`)가 쓴다.
 
     5xx·네트워크는 짧게 3회 재시도, 4xx는 즉시 포기(스키마·권한 오류라 반복해도 같음).
     """
@@ -161,7 +165,7 @@ def upsert(table, on_conflict, rows, label=""):
         part = rows[i : i + CHUNK]
         for attempt in range(1, 4):
             try:
-                _post(url, key, table, on_conflict, part)
+                _post(url, key, table, on_conflict, part, insert_only)
                 done += len(part)
                 break
             except urllib.error.HTTPError as e:
@@ -179,7 +183,7 @@ def upsert(table, on_conflict, rows, label=""):
                     print(f"⚠️ Supabase 연결 실패({table}) — 시트는 정상: {e}")
                     return done
                 time.sleep(2 * attempt)
-    print(f"🗄️ Supabase 미러: {table} {done}행 upsert")
+    print(f"🗄️ Supabase 미러: {table} {done}행 {'보냄(없는 행만 들어간다)' if insert_only else 'upsert'}")
     return done
 
 

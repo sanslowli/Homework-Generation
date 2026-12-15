@@ -14,8 +14,15 @@ push 하면, 이 스크립트가 GitHub Actions 에서 돌면서 해당 매칭�
 
 설계 원칙:
   - 주인 suffix 가 붙은 파일만 처리(= 매칭된 것). 맨이름(미매칭)은 무시.
-  - upsert 만 한다. 삭제는 하지 않는다 → 웹앱에서 학생이 직접 담은 행을 보존.
-  - 따라서 웹앱이 쓴 매칭과 선생님이 파일명으로 넣은 매칭이 충돌 없이 공존.
+  - **원장에 없는 행만 넣는다. 이미 있는 행은 덮지 않고, 삭제도 하지 않는다**(2026-12-15).
+    주인의 정본 = `image_matching`(웹앱 game-canon §4 — 웹앱 담기·딜러 수정·담기 함수가 쓴다).
+    파일명은 **스캔하던 순간의 주인이 찍힌 딱지**일 뿐이라, 그 뒤 원장에서 주인을 비우거나 바꾼 줄을
+    파일명으로 되돌리면 안 된다.
+    사고(2026-12-15 화요일반 이우강 607): 11/24에 원장에서 주인을 비운 구간① 다섯째 줄(`1-5`)을, 창고에 남은
+    `1-5고은석.webp`가 스캔 push마다 다시 '고은석'으로 채웠다 → 판이 다섯 줄로 서서 번호가 두 번 나오고 기전이 0.
+    종전 = merge upsert(파일명이 원장을 덮었다 — 시트 시절 '선생님이 파일명을 바꿔 담는' 흐름의 잔재, 스캔이 웹앱으로 온 뒤 쓰이지 않는다).
+  - 이 스크립트가 여전히 하는 일 = 원장에 아직 없는 표기의 행 심기(기초 학생 폴더 `607S` 행 — 웹앱이 지난 판의
+    레벨을 이 행으로 읽는다, `dayBoard.ledgerBasic`).
 
 [구글 시트 쓰기는 폐선(2026-09-14, 시트 폐선 2단계)]
   종전엔 시트를 읽어 파일명 발견분과 합친 뒤 시트에 통째로 쓰고 그 최종 상태를 DB에 미러했다.
@@ -95,7 +102,7 @@ def collect():
 
 
 def main():
-    """파일명에서 발견한 매칭을 `image_matching`에 upsert. 삭제는 하지 않는다.
+    """파일명에서 발견한 매칭 중 **원장에 없는 행만** `image_matching`에 넣는다. 덮어쓰기·삭제는 하지 않는다(머리 설계 원칙).
 
     ★ 부분 실패는 exit 1. 시트 이중 쓰기가 있던 때는 시트가 받아 줬지만 이제 받아줄 곳이 없어,
       조용한 부분 반영 = 담기가 조용히 유실되는 길이다(0907 '소리 내어 죽는다'와 같은 결).
@@ -117,8 +124,8 @@ def main():
         }
         for (student, chapter, image, bset), owner in sorted(found.items())
     ]
-    done = supa.upsert("image_matching", "student,chapter,image_key,set_key", mirror, "그림 매칭")
-    print(f"ImageMatching sync: {done}/{len(mirror)} rows upserted (named files: {len(found)})")
+    done = supa.upsert("image_matching", "student,chapter,image_key,set_key", mirror, "그림 매칭", insert_only=True)
+    print(f"ImageMatching sync: {done}/{len(mirror)} rows offered — 원장에 없는 행만 들어간다 (named files: {len(found)})")
     if done != len(mirror):
         print("❌ 일부만 반영됨 — 실패로 끝냅니다(다음 실행이 같은 파일을 다시 올린다).")
         sys.exit(1)
